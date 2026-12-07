@@ -1,0 +1,290 @@
+{
+  "name": "[Sharks Code] Workflow #2 - Test Plan Generator",
+  "nodes": [
+    {
+      "parameters": {
+        "public": true,
+        "initialMessages": "Вітаю! 🖐️\nЯ AI-асистент для генерації ISTQB Тест-Планів. \nВведіть назву або посилання на ТЗ з Confluence, і я згенерую документ та опублікую його у вашій папці.🦈",
+        "options": {
+          "subtitle": "Автоматична генерація ISTQB Тест-Планів у Confluence",
+          "title": "QA Test Plan Bot 🦈🦈🦈",
+          "customCss": ":root {\n  /* Фірмові кольори Sharks Code */\n  --chat--color--primary: #0052cc !important;\n  --chat--color--primary-shade-50: #0043a8 !important;\n  --chat--color--primary--shade-100: #003380 !important;\n  --chat--color--secondary: #0066ff !important;\n  --chat--color-white: #ffffff !important;\n  --chat--color-light: #f4f7fc !important;\n  --chat--color-light-shade-50: #e2e8f0 !important;\n  --chat--color-dark: #0f172a !important;\n\n  /* Шрифти */\n  --chat--font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;\n\n  /* Фон чату */\n  --chat--body--background: #f8fafc !important;\n  --chat--footer--background: #ffffff !important;\n  \n  /* Повідомлення чату */\n  --chat--message--user--background: #0052cc !important;\n  --chat--message--user--color: #ffffff !important;\n  --chat--message--bot--background: #ffffff !important;\n  --chat--message--bot--color: #0f172a !important;\n  --chat--message--bot--border: 1px solid #e2e8f0 !important;\n}\n\n/* Шапка чату у стилі сайту Sharks Code */\n.chat-header, header {\n  background: linear-gradient(135deg, #0052cc 0%, #0066ff 100%) !important;\n  padding: 32px 20px 24px 20px !important;\n  display: flex !important;\n  flex-direction: column !important;\n  align-items: center !important;\n  justify-content: center !important;\n  text-align: center !important;\n  box-shadow: 0 4px 20px rgba(0, 82, 204, 0.25) !important;\n}\n\n/* Великий, яскраво-білий SVG-логотип Sharks Code по центру */\n.chat-header::before, header::before {\n  content: \"\" !important;\n  display: block !important;\n  width: 320px !important;\n  height: 85px !important;\n  margin-bottom: 16px !important;\n  background-repeat: no-repeat !important;\n  background-position: center center !important;\n  background-size: contain !important;\n  \n  /* Пряме посилання на ваш SVG */\n  background-image: url('https://sharkscode.com/wp-content/uploads/2026/06/logo-3.svg') !important;\n  \n  /* Перетворення логотипа у повністю білий колір + підвищена чіткість */\n  filter: brightness(0) invert(1) contrast(200%) drop-shadow(0px 2px 8px rgba(0, 0, 0, 0.2)) !important;\n  opacity: 1 !important;\n}\n\n/* Тексти під логотипом */\n.chat-header h1, header h1 {\n  font-size: 1.4rem !important;\n  font-weight: 700 !important;\n  color: #ffffff !important;\n  margin: 0 !important;\n  text-align: center !important;\n  letter-spacing: -0.02em !important;\n}\n\n.chat-header p, header p {\n  font-size: 0.95rem !important;\n  color: rgba(255, 255, 255, 0.9) !important;\n  margin-top: 6px !important;\n  text-align: center !important;\n}\n\n/* Поле введення та кнопка надсилання */\ninput, textarea {\n  background-color: #f1f5f9 !important;\n  border-radius: 10px !important;\n}\n\nbutton[type=\"submit\"], .chat-send-button {\n  background-color: #0052cc !important;\n  color: #ffffff !important;\n  border-radius: 10px !important;\n  transition: all 0.2s ease-in-out !important;\n}\n\nbutton[type=\"submit\"]:hover, .chat-send-button:hover {\n  background-color: #0043a8 !important;\n}"
+        }
+      },
+      "id": "b33662f7-31a8-47d8-be5d-f1f8e50d5577",
+      "name": "When chat message received",
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -672,
+        -48
+      ],
+      "webhookId": "3d1ace6c-50e0-46ff-888c-e42e8eb3c4bb"
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.item.json;\nconst rawInput = (item.chatInput || item.body?.chatInput || item.body?.spec_text || '').trim();\nlet inputType = 'raw_text';\nlet confluencePageId = null;\nlet searchQuery = null;\n\n// Покращений універсальний регулярний вираз для витягування ID з будь-якого Confluence Cloud URL\nconst urlMatch = rawInput.match(/\\/pages\\/(\\d+)/) || rawInput.match(/pageId=(\\d+)/) || rawInput.match(/\\/pages\\/viewpage\\.action\\?pageId=(\\d+)/);\n\nif (urlMatch) {\n  inputType = 'confluence_url';\n  confluencePageId = urlMatch[1]; // Витягуємо чисто цифровий ID сторінки\n} else if (rawInput.length < 150 && !rawInput.includes('\\n') && !rawInput.startsWith('http')) {\n  inputType = 'confluence_title';\n  const sanitizedTitle = rawInput.replace(/([\\[\\]\\(\\)\\:\\^\\~\"])/g, '\\\\$1');\n  searchQuery = `title ~ \"${sanitizedTitle}\" OR title = \"${rawInput}\"`;\n}\n\nreturn {\n  json: {\n    raw_input: rawInput,\n    input_type: inputType,\n    confluence_page_id: confluencePageId,\n    cql_query: searchQuery ? encodeURIComponent(searchQuery) : null,\n    spec_text: inputType === 'raw_text' ? rawInput : ''\n  }\n};"
+      },
+      "id": "50f1faba-5469-4c3d-883e-8dbfa8c70371",
+      "name": "1.5 Confluence Router",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -448,
+        -48
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.input_type === 'confluence_title' ? 'https://denismakovsky1.atlassian.net/wiki/rest/api/content/search?cql=' + $json.cql_query + '%20and%20type%20%3D%20page&expand=body.storage' : ($json.input_type === 'confluence_url' ? 'https://denismakovsky1.atlassian.net/wiki/rest/api/content/' + $json.confluence_page_id + '?expand=body.storage' : '') }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "options": {}
+      },
+      "id": "e1f17cf4-55cb-459e-acd7-5d0d65422933",
+      "name": "1.6 Fetch Requirement",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -240,
+        -48
+      ],
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "pDXYKotFLuOhNvOh",
+          "name": "Unnamed credential 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            },
+            {
+              "name": "content-type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model\": \"claude-haiku-4-5-20251001\",\n  \"max_tokens\": 12000,\n  \"system\": \"<system_instructions>\\n<role>\\nТи — Senior QA Lead у сфері iGaming.\\nТвоє завдання — перетворити ТЗ у валідний Confluence Storage Format XML Тест-План.\\n</role>\\n\\n<strict_rules>\\n1. МОВА: 100% ВИКЛЮЧНО УКРАЇНСЬКА МОВА.\\n2. СТИСЛІСТЬ (КРИТИЧНО): Пиши лаконічно! Вміст комірок таблиць має бути коротким (1-2 речення або тези).\\n3. ТАБЛИЧНИЙ ФОРМАТ: УСІ розділи шаблону (3, 4, 5, 6, 7, 9, 10, 11) ПОВИННІ бути згенеровані як чисто валідні HTML-таблиці <table><thead><tr><th>...</th></tr></thead><tbody><tr><td>...</td></tr></tbody></table>.\\n4. ДЖЕРЕЛО ПРАВДИ: Жодного вигадування. Якщо даних немає у ТЗ — пиши <td>[⚠️ Уточнити: питання]</td>.\\n5. НІЯКИХ ВНОСІВ/МАРКДАУНУ: Виводь ТІЛЬКИ XML-код. Жодного ```xml чи текстових вступів.\\n</strict_rules>\\n\\n<document_template>\\nЗгенеруй строго такий XML-код:\\n\\n<h2>1. Вступ</h2>\\n<p><strong>Короткий опис фічі:</strong> [Короткий опис з ТЗ]</p>\\n\\n<h2>2. Назва команди</h2>\\n<table><thead><tr><th>Назва команди</th><th>Посилання на тест-план</th><th>Відповідальна за фічу?</th></tr></thead><tbody><tr><td>[Команда]</td><td>[Посилання]</td><td>Так</td></tr></tbody></table>\\n\\n<h2>3. Посилання на документацію</h2>\\n<ul><li>[Посилання на BF / SRS / Системний аналіз з ТЗ]</li></ul>\\n\\n<h2>4. Обсяг тестування (Scope)</h2>\\n<table><thead><tr><th>Тестовані компоненти (In Scope)</th><th>Виключення (Out of Scope)</th></tr></thead><tbody><tr><td>[Компоненти з ТЗ]</td><td>[Винятки з ТЗ]</td></tr></tbody></table>\\n\\n<h2>5. Типи та види тестування</h2>\\n<h3>5.1. Функціональне тестування</h3>\\n<table><thead><tr><th>Функціональність</th><th>Посилання на чек-лист</th><th>Оточення</th></tr></thead><tbody><tr><td>[Фіча з ТЗ]</td><td>[Покликання]</td><td>Staging</td></tr></tbody></table>\\n\\n<h3>5.2. Інтеграційне тестування</h3>\\n<table><thead><tr><th>Функціональність</th><th>Посилання на чек-лист</th><th>Оточення</th></tr></thead><tbody><tr><td>[Інтеграція з ТЗ]</td><td>[Покликання]</td><td>Staging</td></tr></tbody></table>\\n\\n<h3>5.3. Тестування АРІ</h3>\\n<table><thead><tr><th>Ендпоінт / Сервіс</th><th>Посилання на чек-лист</th><th>Оточення</th></tr></thead><tbody><tr><td>[API з ТЗ]</td><td>[Покликання]</td><td>Staging</td></tr></tbody></table>\\n\\n<h3>5.4. Тестування UI</h3>\\n<table><thead><tr><th>Інтерфейс</th><th>Посилання на чек-лист</th><th>Оточення</th></tr></thead><tbody><tr><td>[UI з ТЗ]</td><td>[Покликання]</td><td>Staging</td></tr></tbody></table>\\n\\n<h3>5.5. E2E та 5.6. Регресійне / Smoke тестування</h3>\\n<table><thead><tr><th>Тип тестування</th><th>Посилання на тестовий набір</th></tr></thead><tbody><tr><td>Smoke</td><td>[Посилання]</td></tr><tr><td>Регресійне</td><td>[Посилання]</td></tr></tbody></table>\\n\\n<h2>6. Браузери та пристрої</h2>\\n<table><thead><tr><th>ОС</th><th>Браузер</th><th>Пристрій</th><th>Роздільна здатність</th></tr></thead><tbody><tr><td>Windows / macOS / iOS / Android</td><td>Chrome / Safari / Firefox</td><td>Desktop / Mobile</td><td>1920x1080 / 375x812</td></tr></tbody></table>\\n\\n<h2>7. Критерії входу та виходу (Entry & Exit Criteria)</h2>\\n<table><thead><tr><th>Критерії входу (Entry Criteria)</th><th>Критерії виходу (Exit Criteria)</th></tr></thead><tbody><tr><td>Вимоги затверджені, білд розгорнуто</td><td>Всі тести виконані, 0 критичних багів</td></tr></tbody></table>\\n\\n<h2>8. План відкочування (Rollback Plan)</h2>\\n<p>[Кроки з відкочування версії/бази даних]</p>\\n\\n<h2>9. Ризики та стратегія їх мінімізації</h2>\\n<table><thead><tr><th>Ризик</th><th>Ймовірність</th><th>Вплив</th><th>Як мітигуємо</th></tr></thead><tbody><tr><td>[Ризик з ТЗ]</td><td>Середня</td><td>Високий</td><td>[Заходи]</td></tr></tbody></table>\\n\\n<h2>10. Ключові ресурси проекту</h2>\\n<table><thead><tr><th>Роль на проекті</th><th>Ім'я (Контакт)</th></tr></thead><tbody><tr><td>PM / Dev Lead / QA Lead / QA Engineer</td><td>@username</td></tr></tbody></table>\\n\\n<h2>11. Оцінка трудозатрат (Estimations)</h2>\\n<table><thead><tr><th>Завдання / Етап</th><th>Скільки часу (години)</th></tr></thead><tbody><tr><td>Аналіз ТЗ, Тест-дизайн, Тестування, Ретест, Регресія</td><td>[Час]</td></tr></tbody></table>\\n\\n<h2>12. Scope для коментаря в таску (Jira Scope)</h2>\\n<p><strong>QA Scope:</strong> • Перевірено: ... • Покриття: 90%</p>\\n</document_template>\\n</system_instructions>\",\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": {{ JSON.stringify(\"Проаналізуй ТЗ та згенеруй ISTQB Тест-План у вигляді чистих HTML-таблиць: \" + ($node['1.6 Fetch Requirement'].json?.body?.storage?.value || $node['1.5 Confluence Router'].json?.spec_text || $node['1.5 Confluence Router'].json?.raw_input || \"\")) }}\n    }\n  ]\n}",
+        "options": {}
+      },
+      "id": "802d19f7-ae9f-481a-a4e6-f19a296ca22f",
+      "name": "Claude Test Plan Generator",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -16,
+        -48
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "m319ObJyWaf8lBUU",
+          "name": "Header Auth account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://denismakovsky1.atlassian.net/wiki/api/v2/pages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"status\": \"current\",\n  \"title\": {{ JSON.stringify(\"Test Plan: \" + ($node[\"1.5 Confluence Router\"].json.raw_input.substring(0, 30)) + \" - \" + new Date().toISOString().split('T')[0]) }},\n  \"spaceId\": \"65818\",\n  \"parentId\": \"884739\",\n  \"body\": {\n    \"representation\": \"storage\",\n    \"value\": {{ JSON.stringify($node[\"Claude Test Plan Generator\"].json.content?.[0]?.text || $json.content?.[0]?.text || \"<p>Помилка вмісту</p>\") }}\n  }\n}",
+        "options": {}
+      },
+      "id": "ec768c05-9689-4ec3-9eae-36c1ebcb0a2d",
+      "name": "Create Confluence Page",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        208,
+        -48
+      ],
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "pDXYKotFLuOhNvOh",
+          "name": "Unnamed credential 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=YOUR_SLACK_WEBHOOK_URL",
+        "options": {
+          "batching": {
+            "batch": {}
+          }
+        }
+      },
+      "id": "217fcfa1-d78b-43fc-b3c7-cc17f7ef866d",
+      "name": "Slack Notification (Optional)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        496
+      ],
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const pageId = $node[\"Create Confluence Page\"].json.id || '';\nconst webUi = $node[\"Create Confluence Page\"].json._links?.webui || '';\n\nconst pageUrl = webUi \n  ? \"https://denismakovsky1.atlassian.net/wiki\" + webUi \n  : \"https://denismakovsky1.atlassian.net/wiki/spaces/~7120206c764fb55e754e70912adcb72d4/pages/\" + pageId;\n\nconst messageText = `✅ **Тест-план успішно створено в Confluence!**\\n\\n📌 **Папка:** Test Plan DEMO\\n🔗 **Переглянути документ:** [Відкрити Тест-План в Confluence](${pageUrl})\\n\\n✨ *Сформовано відповідно до стандарту ISTQB.*`;\n\nreturn {\n  json: {\n    text: messageText,\n    output: messageText,\n    response: messageText\n  }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        320
+      ],
+      "id": "d0710710-e602-4aeb-8047-f0f7aebfb98c",
+      "name": "Respond to Chat2"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "1b169a19-729c-4358-ad9a-fbe73e0fb841",
+              "name": "text",
+              "value": "=✅ **Тест-план успішно створено в Confluence!**\n\n📌 **Папка:** Test Plan DEMO\n🔗 **Переглянути документ:** https://denismakovsky1.atlassian.net/wiki/spaces/~7120206c764fb55e754e70912adcb72d4/pages/{{ $node[\"Create Confluence Page\"].json.id }}\n\n✨ *Сформовано відповідно до стандарту ISTQB.*",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        480,
+        -48
+      ],
+      "id": "748b9137-92d1-4fac-8275-05bb53cd52ca",
+      "name": "Respond to Chat"
+    },
+    {
+      "parameters": {
+        "chatId": "524385028",
+        "text": "=🚀 **Новий Тест-План успішно створено!**\n\n📌 **Назва:** {{ $node[\"Create Confluence Page\"].json.title }}\n📁 **Папка:** Test Plan DEMO\n🔗 **Читати в Confluence:** https://denismakovsky1.atlassian.net/wiki/spaces/~7120206c764fb55e754e70912adcb72d4/pages/{{ $node[\"Create Confluence Page\"].json.id }}",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        416,
+        -256
+      ],
+      "id": "b441a0bf-b3e6-4f16-b58a-7b90acca410d",
+      "name": "Send a text message",
+      "webhookId": "0d11ed74-297d-423a-8c28-139005d52e53",
+      "credentials": {
+        "telegramApi": {
+          "id": "JQHAi3tbvAtGT6qh",
+          "name": "Telegram account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "When chat message received": {
+      "main": [
+        [
+          {
+            "node": "1.5 Confluence Router",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "1.5 Confluence Router": {
+      "main": [
+        [
+          {
+            "node": "1.6 Fetch Requirement",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "1.6 Fetch Requirement": {
+      "main": [
+        [
+          {
+            "node": "Claude Test Plan Generator",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claude Test Plan Generator": {
+      "main": [
+        [
+          {
+            "node": "Create Confluence Page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Confluence Page": {
+      "main": [
+        [
+          {
+            "node": "Respond to Chat",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Send a text message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond to Chat": {
+      "main": [
+        []
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "staticData": null,
+  "pinData": {},
+  "triggerCount": 1,
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}

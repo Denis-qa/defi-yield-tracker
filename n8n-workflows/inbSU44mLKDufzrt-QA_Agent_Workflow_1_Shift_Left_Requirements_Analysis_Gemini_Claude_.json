@@ -1,0 +1,329 @@
+{
+  "name": "QA Agent Workflow #1 : Shift-Left Requirements Analysis (Gemini + Claude)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "analyze-spec",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "4e5da1a4-7571-4fc9-97aa-779c2531945c",
+      "name": "1. Webhook (Open WebUI)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [
+        -688,
+        128
+      ],
+      "webhookId": "386ffb1b-ab1a-4127-867a-ae29dc11e718"
+    },
+    {
+      "parameters": {
+        "jsCode": "let specText = $input.item.json.spec_text || '';\n\n// 1. Якщо це прямий запит сторінки Confluence за ID (v2 API)\nif ($input.item.json.body?.storage?.value) {\n  specText = $input.item.json.body.storage.value.replace(/<[^>]*>?/gm, '');\n}\n// 2. Якщо це пошук сторінки Confluence за назвою (CQL API)\nelse if ($input.item.json.results && $input.item.json.results.length > 0) {\n  const pageStorage = $input.item.json.results[0]?.body?.storage?.value || '';\n  specText = pageStorage.replace(/<[^>]*>?/gm, '');\n}\n\nconst tokenEstimate = specText.length / 4;\nconst selectedModel = tokenEstimate > 10000 ? 'gemini-3-flash-preview' : 'claude-haiku-4-5-20251001';\n\nreturn {\n  json: {\n    spec_text: specText,\n    selected_model: selectedModel,\n    tokens_approx: tokenEstimate\n  }\n};"
+      },
+      "id": "e0bc1221-4955-4324-8b21-5566e4d6bf74",
+      "name": "2. Context Size Evaluator",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -16,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.selected_model }}",
+              "value2": "gemini-3-flash-preview"
+            }
+          ]
+        }
+      },
+      "id": "fc5e6fd7-7923-46da-9f38-46d5f18d5dcc",
+      "name": "3. Select Model",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        208,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "let analysisReport = '';\n\n// 1. Оборобка відповіді від Claude (шукаємо саме текстовий блок, ігноруючи thinking/reasoning)\nif ($input.item.json.content && Array.isArray($input.item.json.content)) {\n  const textBlock = $input.item.json.content.find(block => block.type === 'text');\n  if (textBlock && textBlock.text) {\n    analysisReport = textBlock.text;\n  }\n}\n\n// 2. Обробка відповіді від Gemini 1.5 Pro\nif (!analysisReport && $input.item.json.candidates && $input.item.json.candidates[0]?.content?.parts) {\n  const parts = $input.item.json.candidates[0].content.parts;\n  analysisReport = parts.map(p => p.text).filter(Boolean).join('\\n');\n}\n\n// 3. Резервний випадок (якщо текст прийшов прямим рядком)\nif (!analysisReport && typeof $input.item.json.content === 'string') {\n  analysisReport = $input.item.json.content;\n}\n\n// Якщо з якоїсь причини текст не вдалося витягнути\nif (!analysisReport) {\n  analysisReport = \"⚠️ Не вдалося розпарсити відповідь від ШІ. Перевірте структури даних у вкладці Output.\";\n}\n\nreturn {\n  json: {\n    output: analysisReport\n  }\n};"
+      },
+      "id": "2c519d66-1809-4b89-866f-6f8230e78254",
+      "name": "5. Format QA Audit Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\n  \"choices\": [\n    {\n      \"message\": {\n        \"role\": \"assistant\",\n        \"content\": {{ JSON.stringify($json.audit_report || $json.output || $json.text) }}\n      }\n    }\n  ]\n}",
+        "options": {}
+      },
+      "id": "7cc482da-8ead-4cfc-a21e-76fcb40536a3",
+      "name": "6. Return to WebUI / User",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        928,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"contents\": [{\n    \"parts\":[{\n      \"text\": \"Ти Lead QA Architect. Твоє завдання — провести суворий Shift-Left аудит специфікації/ТЗ.\\n\\nПроаналізуй надане ТЗ та видай чіткий звіт за 4 блоками:\\n1. 🚨 **Логічні колізії та суперечності** (де вимоги суперечать одна одній).\\n2. ❓ **Пропущені Edge Cases та бізнес-сценарії** (що забули описати аналітики/PM).\\n3. 🔒 **Ризики (Security, Performance, UX)**.\\n4. 💡 **Питання до Dev/PM перед початком розробки**.\\n\\nТЗ:\\n{{ $json.spec_text }}\"\n    }]\n  }]\n}",
+        "options": {}
+      },
+      "id": "72384f1c-8175-4d0d-b871-640209a6783c",
+      "name": "4A. Deep Spec Analysis (Gemini Flash)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        448,
+        0
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "KufarhKdq69rVrvW",
+          "name": "Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model\": \"claude-haiku-4-5-20251001\",\n  \"max_tokens\": 4000,\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": {{ JSON.stringify(\"Ти Lead QA Architect. Проведи суворий Shift-Left аудит вимог.\\n\\nВидай аналіз за такими блоками:\\n1. 🚨 **Логічні суперечності у вимогах**.\\n2. ❓ **Пропущені Edge Cases та не описані сценарії**.\\n3. ⚠️ **Ризики сумісності та безпеки**.\\n4. 📋 **Список точкових питань до PM/BA**.\\n\\nТЗ:\\n\" + ($json.spec_text || $json.body_content || \"\")) }}\n    }\n  ]\n}",
+        "options": {}
+      },
+      "id": "a0af7f3a-2cc8-4eca-aa72-597905d62fcc",
+      "name": "4B. Deep Spec Analysis (Claude)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        448,
+        240
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "m319ObJyWaf8lBUU",
+          "name": "Header Auth account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.item.json;\n\n// 1. Отримуємо вхідні дані з будь-якого джерела (внутрішній тест / Webhook / Hosted Chat)\nconst rawInput = (\n  item.chatInput || \n  item.body?.chatInput || \n  item.body?.spec_text || \n  item.body?.prompt || \n  item.spec_text || \n  ''\n).trim();\n\nlet inputType = 'raw_text';\nlet confluencePageId = null;\nlet searchQuery = null;\n\n// 2. Перевірка на наявність ID у посиланні\nconst urlMatch = rawInput.match(/\\/pages\\/(\\d+)/) || rawInput.match(/pageId=(\\d+)/);\n\nif (urlMatch) {\n  inputType = 'confluence_url';\n  confluencePageId = urlMatch[1];\n} else if (rawInput.length < 150 && !rawInput.includes('\\n')) {\n  inputType = 'confluence_title';\n  \n  // Екрануємо спецсимволи Lucene/CQL для безпечного нечіткого пошуку\n  const sanitizedTitle = rawInput.replace(/([\\[\\]\\(\\)\\:^~\"\\\\])/g, '\\\\$1');\n  \n  // Формуємо гнучкий CQL запит: спочатку точний пошук, або частковий за вхожденням слів\n  searchQuery = `title ~ \"${sanitizedTitle}\" OR title = \"${rawInput}\"`;\n}\n\nreturn {\n  json: {\n    raw_input: rawInput,\n    input_type: inputType,\n    confluence_page_id: confluencePageId,\n    cql_query: searchQuery ? encodeURIComponent(searchQuery) : null,\n    spec_text: inputType === 'raw_text' ? rawInput : ''\n  }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -464,
+        128
+      ],
+      "id": "bf6c7f65-87aa-4041-9516-de3b3f8cc3a4",
+      "name": "1.5 Confluence Router"
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.input_type === 'confluence_title' ? 'https://denismakovsky1.atlassian.net/wiki/rest/api/content/search?cql=' + $json.cql_query + '%20and%20type%20%3D%20page&expand=body.storage' : 'https://denismakovsky1.atlassian.net/wiki/rest/api/content/' + $json.confluence_page_id + '?expand=body.storage' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        -240,
+        128
+      ],
+      "id": "82302a04-06ad-4ef5-9df3-74f5ce599b54",
+      "name": "1.6 HTTP Request",
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "pDXYKotFLuOhNvOh",
+          "name": "Unnamed credential 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "public": true,
+        "initialMessages": "=Вітаємо в Sharks Code AI Hub! 🦈\n\nНадішліть назву сторінки Confluence, URL або вставте текст ТЗ нижче для аналізу вимог.",
+        "options": {
+          "subtitle": "Shift-Left QA Audit 🦈🦈🦈",
+          "title": "Sharks Code AI Hub ",
+          "customCss": ":root {\n  /* Фірмові кольори Sharks Code */\n  --chat--color--primary: #0052cc !important;\n  --chat--color--primary-shade-50: #0043a8 !important;\n  --chat--color--primary--shade-100: #003380 !important;\n  --chat--color--secondary: #0066ff !important;\n  --chat--color-white: #ffffff !important;\n  --chat--color-light: #f4f7fc !important;\n  --chat--color-light-shade-50: #e2e8f0 !important;\n  --chat--color-dark: #0f172a !important;\n\n  /* Шрифти */\n  --chat--font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;\n\n  /* Фон чату */\n  --chat--body--background: #f8fafc !important;\n  --chat--footer--background: #ffffff !important;\n  \n  /* Повідомлення чату */\n  --chat--message--user--background: #0052cc !important;\n  --chat--message--user--color: #ffffff !important;\n  --chat--message--bot--background: #ffffff !important;\n  --chat--message--bot--color: #0f172a !important;\n  --chat--message--bot--border: 1px solid #e2e8f0 !important;\n}\n\n/* Шапка чату у стилі сайту Sharks Code */\n.chat-header, header {\n  background: linear-gradient(135deg, #0052cc 0%, #0066ff 100%) !important;\n  padding: 32px 20px 24px 20px !important;\n  display: flex !important;\n  flex-direction: column !important;\n  align-items: center !important;\n  justify-content: center !important;\n  text-align: center !important;\n  box-shadow: 0 4px 20px rgba(0, 82, 204, 0.25) !important;\n}\n\n/* Великий, яскраво-білий SVG-логотип Sharks Code по центру */\n.chat-header::before, header::before {\n  content: \"\" !important;\n  display: block !important;\n  width: 320px !important;\n  height: 85px !important;\n  margin-bottom: 16px !important;\n  background-repeat: no-repeat !important;\n  background-position: center center !important;\n  background-size: contain !important;\n  \n  /* Пряме посилання на ваш SVG */\n  background-image: url('https://sharkscode.com/wp-content/uploads/2026/06/logo-3.svg') !important;\n  \n  /* Перетворення логотипа у повністю білий колір + підвищена чіткість */\n  filter: brightness(0) invert(1) contrast(200%) drop-shadow(0px 2px 8px rgba(0, 0, 0, 0.2)) !important;\n  opacity: 1 !important;\n}\n\n/* Тексти під логотипом */\n.chat-header h1, header h1 {\n  font-size: 1.4rem !important;\n  font-weight: 700 !important;\n  color: #ffffff !important;\n  margin: 0 !important;\n  text-align: center !important;\n  letter-spacing: -0.02em !important;\n}\n\n.chat-header p, header p {\n  font-size: 0.95rem !important;\n  color: rgba(255, 255, 255, 0.9) !important;\n  margin-top: 6px !important;\n  text-align: center !important;\n}\n\n/* Поле введення та кнопка надсилання */\ninput, textarea {\n  background-color: #f1f5f9 !important;\n  border-radius: 10px !important;\n}\n\nbutton[type=\"submit\"], .chat-send-button {\n  background-color: #0052cc !important;\n  color: #ffffff !important;\n  border-radius: 10px !important;\n  transition: all 0.2s ease-in-out !important;\n}\n\nbutton[type=\"submit\"]:hover, .chat-send-button:hover {\n  background-color: #0043a8 !important;\n}",
+          "responseMode": "lastNode"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        -688,
+        -32
+      ],
+      "id": "5c88c7c7-8cbc-4dca-be44-b93b090bef7d",
+      "name": "When chat message received",
+      "webhookId": "c5878c32-ced3-4d61-ba04-e57a5d731b15"
+    }
+  ],
+  "connections": {
+    "1. Webhook (Open WebUI)": {
+      "main": [
+        [
+          {
+            "node": "1.5 Confluence Router",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "2. Context Size Evaluator": {
+      "main": [
+        [
+          {
+            "node": "3. Select Model",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "3. Select Model": {
+      "main": [
+        [
+          {
+            "node": "4A. Deep Spec Analysis (Gemini Flash)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "4B. Deep Spec Analysis (Claude)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5. Format QA Audit Report": {
+      "main": [
+        [
+          {
+            "node": "6. Return to WebUI / User",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "4A. Deep Spec Analysis (Gemini Flash)": {
+      "main": [
+        [
+          {
+            "node": "5. Format QA Audit Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "4B. Deep Spec Analysis (Claude)": {
+      "main": [
+        [
+          {
+            "node": "5. Format QA Audit Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "1.5 Confluence Router": {
+      "main": [
+        [
+          {
+            "node": "1.6 HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "1.6 HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "2. Context Size Evaluator",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "When chat message received": {
+      "main": [
+        [
+          {
+            "node": "1.5 Confluence Router",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "staticData": null,
+  "pinData": {},
+  "triggerCount": 2,
+  "meta": null
+}
