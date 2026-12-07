@@ -1,5 +1,6 @@
 from src.client import fetch_defi_pools
 from src.filter import filter_and_sort_pools, get_top_pools
+from src.notifier import build_pools_telegram_text, send_telegram_message
 
 # === НАСТРОЙКИ ПО УМОЛЧАНИЮ ===
 ALL_TARGET_CHAINS: list[str] = [
@@ -25,9 +26,9 @@ LIMIT_OUTPUT: int | None = None
 def resolve_chains_input(raw_value: str, fallback: list[str]) -> list[str]:
     """
     Обрабатывает ввод сети:
-    - "all" или "все" -> возвращает базовый список из 6 сетей (ALL_TARGET_CHAINS)
-    - пустая строка -> возвращает значение по умолчанию (fallback)
-    - иначе -> разбивает ввод по запятой на список сетей
+- "all" или "все" -> возвращает базовый список из 6 сетей (ALL_TARGET_CHAINS)
+- пустая строка -> возвращает значение по умолчанию (fallback)
+- иначе -> разбивает ввод по запятой на список сетей
     """
     cleaned = raw_value.strip()
     if not cleaned:
@@ -137,6 +138,18 @@ def main(interactive: bool = True) -> None:
 
     for idx, pool in enumerate(pools_to_show, start=1):
         print(format_pool_line(idx, pool))
+
+    telegram_text = build_pools_telegram_text(
+        pools=pools_to_show,
+        line_formatter=format_pool_line,
+        total_found=len(matched_pools),
+        max_items=10,
+    )
+    try:
+        send_telegram_message(telegram_text)
+        print("\nПодборка пулов отправлена в Telegram!")
+    except Exception as exc:
+        print(f"\nНе удалось отправить сообщение в Telegram: {exc}")
 
     if len(matched_pools) > TOP_COUNT:
         if interactive and ask_show_top_pools(len(matched_pools), TOP_COUNT):
